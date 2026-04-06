@@ -1,0 +1,50 @@
+version: '3.9'
+
+# Dùng cho môi trường development
+# Chạy: docker compose -f docker-compose.dev.yml up
+
+services:
+  # ─────────── PostgreSQL ───────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: chatbot_postgres_dev
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: '123456'
+      POSTGRES_DB: chatbot
+    volumes:
+      - postgres_dev_data:/var/lib/postgresql/data
+    ports:
+      - '5432:5432'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d chatbot']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ─────────── NestJS (hot reload) ───────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: builder
+    container_name: chatbot_backend_dev
+    restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    environment:
+      DB_HOST: postgres
+      DB_PORT: 5432
+      NODE_ENV: development
+    volumes:
+      - ./backend/src:/app/src
+    ports:
+      - '3000:3000'
+    command: npm run start:dev
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres_dev_data:
