@@ -3,11 +3,21 @@ import { ConfigService } from '@nestjs/config';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 import { ProductsService } from '../products/products.service';
 
+/**
+ * Service xử lý các tính năng AI sử dụng Google Gemini.
+ * Bao gồm tạo embedding vector, tính cosine similarity và RAG chatbot.
+ * Nếu GEMINI_API_KEY không được cấu hình, các tính năng AI sẽ bị vô hiệu hóa.
+ */
 @Injectable()
 export class AiService {
   private readonly logger = new Logger(AiService.name);
   private genAI: GoogleGenerativeAI | null = null;
 
+  /**
+   * Khởi tạo AiService, kết nối với Google Generative AI nếu API key tồn tại.
+   * @param config - ConfigService để đọc biến môi trường GEMINI_API_KEY
+   * @param productsService - Service quản lý sản phẩm, dùng để lấy embeddings cho RAG
+   */
   constructor(
     private config: ConfigService,
     private productsService: ProductsService,
@@ -21,7 +31,10 @@ export class AiService {
   }
 
   /**
-   * Generate text embedding using Gemini
+   * Tạo vector embedding cho một đoạn văn bản sử dụng model text-embedding-004.
+   * Được dùng để vector hóa sản phẩm và câu hỏi người dùng cho RAG.
+   * @param text - Văn bản cần tạo embedding
+   * @returns Mảng số thực biểu diễn vector embedding, hoặc mảng rỗng nếu AI chưa được cấu hình
    */
   async generateEmbedding(text: string): Promise<number[]> {
     if (!this.genAI) return [];
@@ -33,7 +46,11 @@ export class AiService {
   }
 
   /**
-   * Cosine similarity between two vectors
+   * Tính độ tương đồng cosine giữa hai vector embedding.
+   * Kết quả từ 0 (không liên quan) đến 1 (hoàn toàn giống nhau).
+   * @param a - Vector thứ nhất
+   * @param b - Vector thứ hai
+   * @returns Giá trị cosine similarity từ 0 đến 1
    */
   cosineSimilarity(a: number[], b: number[]): number {
     if (!a.length || !b.length) return 0;
@@ -44,7 +61,15 @@ export class AiService {
   }
 
   /**
-   * RAG: retrieve relevant product context then generate answer
+   * Chatbot RAG (Retrieval-Augmented Generation): trả lời câu hỏi dựa trên dữ liệu sản phẩm.
+   * Quy trình:
+   * 1. Tạo embedding cho câu hỏi
+   * 2. Tìm kiếm các sản phẩm liên quan nhất theo cosine similarity
+   * 3. Xây dựng context từ top 5 sản phẩm
+   * 4. Gửi prompt kèm context đến Gemini để sinh câu trả lời
+   * @param query - Câu hỏi của khách hàng
+   * @param org_id - ID tổ chức để tìm đúng dữ liệu sản phẩm
+   * @returns Câu trả lời được sinh bởi AI
    */
   async chat(query: string, org_id: string): Promise<string> {
     if (!this.genAI) {
@@ -88,7 +113,13 @@ Trả lời ngắn gọn, thân thiện và chính xác:`;
   }
 
   /**
-   * Index a product by generating its embedding and saving
+   * Index một sản phẩm bằng cách tạo vector embedding và lưu vào database.
+   * Cần gọi sau khi tạo hoặc cập nhật sản phẩm để RAG hoạt động chính xác.
+   * @param product_id - ID sản phẩm cần index
+   * @param name - Tên sản phẩm
+   * @param description - Mô tả sản phẩm
+   * @param price - Giá sản phẩm (tùy chọn)
+   * @returns Thông báo kết quả và product_id đã được index
    */
   async indexProduct(
     product_id: string,

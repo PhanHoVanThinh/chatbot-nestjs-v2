@@ -6,6 +6,10 @@ import { ProductEmbedding } from './entities/product-embedding.entity';
 import { CreateProductDto } from './dto/create-product.dto';
 import * as XLSX from 'xlsx';
 
+/**
+ * Service xử lý nghiệp vụ quản lý sản phẩm.
+ * Hỗ trợ CRUD, import hàng loạt từ file và quản lý vector embedding cho RAG.
+ */
 @Injectable()
 export class ProductsService {
   constructor(
@@ -15,26 +19,57 @@ export class ProductsService {
     private embeddingRepo: Repository<ProductEmbedding>,
   ) {}
 
+  /**
+   * Tạo sản phẩm mới trong tổ chức.
+   * @param dto - Dữ liệu sản phẩm cần tạo
+   * @param org_id - ID tổ chức sở hữu sản phẩm
+   * @returns Sản phẩm vừa được tạo
+   */
   async create(dto: CreateProductDto, org_id: string) {
     return this.productRepo.save({ ...dto, organization_id: org_id });
   }
 
+  /**
+   * Lấy danh sách tất cả sản phẩm trong tổ chức.
+   * @param org_id - ID tổ chức
+   * @returns Mảng các sản phẩm thuộc tổ chức
+   */
   async findAll(org_id: string) {
     return this.productRepo.find({ where: { organization_id: org_id } });
   }
 
+  /**
+   * Tìm một sản phẩm theo ID trong phạm vi tổ chức.
+   * @param id - ID sản phẩm cần tìm
+   * @param org_id - ID tổ chức (để giới hạn phạm vi)
+   * @returns Sản phẩm tìm được
+   * @throws NotFoundException nếu không tìm thấy sản phẩm
+   */
   async findOne(id: string, org_id: string) {
     const product = await this.productRepo.findOne({ where: { id, organization_id: org_id } });
     if (!product) throw new NotFoundException('Product not found');
     return product;
   }
 
+  /**
+   * Cập nhật thông tin sản phẩm.
+   * @param id - ID sản phẩm cần cập nhật
+   * @param dto - Dữ liệu cần cập nhật (có thể là một phần)
+   * @param org_id - ID tổ chức
+   * @returns Sản phẩm sau khi cập nhật
+   */
   async update(id: string, dto: Partial<CreateProductDto>, org_id: string) {
     await this.findOne(id, org_id);
     await this.productRepo.update(id, dto);
     return this.findOne(id, org_id);
   }
 
+  /**
+   * Xóa sản phẩm theo ID.
+   * @param id - ID sản phẩm cần xóa
+   * @param org_id - ID tổ chức
+   * @returns Thông báo xóa thành công
+   */
   async remove(id: string, org_id: string) {
     await this.findOne(id, org_id);
     await this.productRepo.delete(id);
@@ -42,8 +77,13 @@ export class ProductsService {
   }
 
   /**
-   * Import products from CSV or Excel buffer
-   * Columns: name, description, price (optional), metadata (optional JSON)
+   * Import sản phẩm hàng loạt từ file CSV hoặc Excel.
+   * Hỗ trợ các cột: name, description, price (tùy chọn), metadata (tùy chọn JSON).
+   * Tối đa 500 sản phẩm mỗi lần import.
+   * @param buffer - Buffer dữ liệu của file được upload
+   * @param mimetype - MIME type của file (text/csv, application/vnd.openxmlformats...)
+   * @param org_id - ID tổ chức cần import sản phẩm vào
+   * @returns Kết quả import: tổng số dòng, số thành công, số thất bại và danh sách lỗi
    */
   async importFromFile(buffer: Buffer, mimetype: string, org_id: string) {
     let rows: any[] = [];
@@ -101,6 +141,14 @@ export class ProductsService {
     };
   }
 
+  /**
+   * Lưu hoặc cập nhật vector embedding cho sản phẩm.
+   * Nếu đã có embedding, cập nhật; nếu chưa có, tạo mới.
+   * @param product_id - ID sản phẩm cần lưu embedding
+   * @param content - Nội dung văn bản đã dùng để tạo embedding
+   * @param embedding - Mảng vector số thực (embedding vector)
+   * @returns Bản ghi ProductEmbedding đã được lưu
+   */
   async saveEmbedding(product_id: string, content: string, embedding: number[]) {
     const existing = await this.embeddingRepo.findOne({ where: { product_id } });
     if (existing) {
@@ -110,6 +158,12 @@ export class ProductsService {
     return this.embeddingRepo.save({ product_id, content, embedding });
   }
 
+  /**
+   * Lấy tất cả embedding của các sản phẩm trong tổ chức.
+   * Dùng cho bước retrieval trong RAG pipeline.
+   * @param org_id - ID tổ chức
+   * @returns Mảng ProductEmbedding kèm vector và nội dung văn bản
+   */
   async getEmbeddings(org_id: string) {
     return this.embeddingRepo
       .createQueryBuilder('pe')
